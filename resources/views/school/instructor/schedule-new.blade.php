@@ -1380,7 +1380,7 @@
                                             @endif
                                         </div>
                                         <div class="slot-info">
-                                            {{ $slot->instructors->count() }}/{{ $slot->max_instructors ?? 1 }} instructors &bull; {{ $spotsLeft }} spot(s) left
+                                            {{ $slot->instructors->count() }}/{{ $slot->max_instructors ?? 1 }} instructors &bull; {{ $spotsLeft }} slot(s) left
                                             @if(!$isQualified)
                                                 &bull; <span class="not-specialty-text">Not your specialty</span>
                                             @endif
