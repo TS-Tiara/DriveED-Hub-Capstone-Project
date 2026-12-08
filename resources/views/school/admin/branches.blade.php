@@ -775,10 +775,27 @@
             <p>Create your first branch to organize your driving school locations.</p>
         </div>
     @else
+        @include('partials.batch-selection-toolbar', [
+            'batchEndpoint' => route('schools.admin.branches.bulk', [$school]),
+            'batchActions' => ($isArchivedView ?? false)
+                ? [
+                    ['value' => 'restore', 'label' => 'Restore selected branches'],
+                ]
+                : [
+                    ['value' => 'activate', 'label' => 'Activate selected branches'],
+                    ['value' => 'deactivate', 'label' => 'Deactivate selected branches'],
+                    [
+                        'value' => 'archive',
+                        'label' => 'Archive selected branches',
+                        'confirmation' => 'Archive {count} selected branch(es)? They can be restored later.',
+                    ],
+                ],
+        ])
         <div class="branch-table-card">
             <table class="branch-table">
                 <thead>
                     <tr>
+                        <th><input type="checkbox" data-batch-select-all aria-label="Select all branches"></th>
                         <th>Branch Name</th>
                         <th>Address</th>
                         <th>Contact</th>
@@ -791,6 +808,7 @@
                 <tbody>
                     @foreach($branches as $branch)
                     <tr>
+                        <td><input type="checkbox" data-batch-select data-batch-select-id="{{ $branch->id }}" aria-label="Select {{ $branch->name }}"></td>
                         <td>
                             <div class="branch-name">{{ $branch->name }}</div>
                             <div class="branch-slug">{{ $branch->slug }}</div>

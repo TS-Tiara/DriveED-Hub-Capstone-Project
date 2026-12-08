@@ -254,6 +254,43 @@ class ExportController extends Controller
         }
     }
 
+    public function studentsCsv(Request $request, School $school)
+    {
+        $admin = Auth::guard('admin')->user();
+        abort_unless($admin && (int) $admin->school_id === (int) $school->id, 403);
+
+        $branchFilter = $this->resolveStudentBranchFilter($request, $school, $admin);
+        $studentQuery = Student::where('school_id', $school->id)
+            ->where('role', 'student')
+            ->withCount(['enrollments as active_enrollments_count' => function ($query) {
+                $query->where('status', 'approved');
+            }])
+            ->orderBy('name');
+        $this->applyStudentBranchFilter($studentQuery, $branchFilter);
+        $this->applyUserStatusFilter($studentQuery, $request);
+
+        $rows = [];
+        foreach ($studentQuery->limit(1000)->get() as $student) {
+            $activeEnrollments = $student->active_enrollments_count;
+            $status = $student->status ?? ($activeEnrollments > 0 ? 'active' : 'inactive');
+            $rows[] = [
+                $student->name,
+                $student->email,
+                $student->contact ?? 'N/A',
+                ucfirst($status),
+                $activeEnrollments,
+                $student->enrollment_date ? Carbon::parse($student->enrollment_date)->format('Y-m-d') : 'N/A',
+                $student->created_at?->format('Y-m-d') ?? 'N/A',
+            ];
+        }
+
+        return $this->csvResponse(
+            ['Name', 'Email', 'Phone', 'Status', 'Active Enrollments', 'Enrollment Date', 'Registration Date'],
+            $rows,
+            $school->slug . '_students_' . date('Y-m-d') . '.csv'
+        );
+    }
+
     private function resolveStudentBranchFilter(Request $request, School $school, $admin): array
     {
         if ($admin->isBranchSecretary()) {
@@ -410,6 +447,42 @@ class ExportController extends Controller
         }
     }
 
+    public function instructorsCsv(Request $request, School $school)
+    {
+        $admin = Auth::guard('admin')->user();
+        abort_unless($admin && (int) $admin->school_id === (int) $school->id, 403);
+
+        $instructorQuery = Instructor::where('school_id', $school->id)
+            ->withCount([
+                'bookings',
+                'bookings as completed_lessons_count' => function ($query) {
+                    $query->where('status', 'completed');
+                },
+            ]);
+        $this->applyInstructorExportFilters($instructorQuery, $request, $admin);
+
+        $rows = [];
+        foreach ($instructorQuery->orderBy('name')->limit(1000)->get() as $instructor) {
+            $rows[] = [
+                $instructor->name,
+                $instructor->email,
+                $instructor->contact ?? 'N/A',
+                $instructor->license_number ?? 'N/A',
+                ucfirst($instructor->status ?? 'active'),
+                $instructor->availability ?? 'N/A',
+                $instructor->bookings_count,
+                $instructor->completed_lessons_count,
+                $instructor->created_at?->format('Y-m-d') ?? 'N/A',
+            ];
+        }
+
+        return $this->csvResponse(
+            ['Name', 'Email', 'Phone', 'License Number', 'Status', 'Availability', 'Total Lessons', 'Completed Lessons', 'Registered'],
+            $rows,
+            $school->slug . '_instructors_' . date('Y-m-d') . '.csv'
+        );
+    }
+
     private function applyInstructorExportFilters($query, Request $request, $admin): void
     {
         if ($admin->isBranchSecretary()) {
@@ -453,6 +526,81 @@ class ExportController extends Controller
             \App\Models\SystemLog::logError('PDF Generation Error (schedulesPdf): ' . $e->getMessage(), 'database', $e, ['school_id' => $school->id], $school->id, 'export_schedules_pdf');
             return back()->with('error', 'Failed to generate PDF. Please try again later.');
         }
+    }
+
+    public function schedulesCsv(Request $request, School $school)
+    {
+        $admin = Auth::guard('admin')->user();
+        abort_unless($admin && (int) $admin->school_id === (int) $school->id, 403);
+
+        $archived = $request->boolean('archived');
+        $query = $admin->scopeToBranch(
+            TimeSlot::with(['course', 'branch', 'instructors'])
+                ->where('school_id', $school->id)
+                ->when($archived, fn ($builder) => $builder->whereNotNull('archived_at'), fn ($builder) => $builder->whereNull('archived_at'))
+        );
+
+        $request->validate(['archived' => 'sometimes|boolean']);
+
+        if (!$archived && $request->filled('month')) {
+            $validated = $request->validate(['month' => 'date_format:Y-m']);
+            $month = Carbon::createFromFormat('Y-m', $validated['month']);
+            $query->whereBetween('date', [$month->copy()->startOfMonth()->toDateString(), $month->copy()->endOfMonth()->toDateString()]);
+        } elseif (!$archived) {
+            $dates = validator([
+                'start_date' => $request->input('start_date', now()->toDateString()),
+                'end_date' => $request->input('end_date', now()->addDays(30)->toDateString()),
+            ], [
+                'start_date' => 'required|date_format:Y-m-d',
+                'end_date' => 'required|date_format:Y-m-d|after_or_equal:start_date',
+            ])->validate();
+
+            $start = Carbon::createFromFormat('Y-m-d', $dates['start_date']);
+            $end = Carbon::createFromFormat('Y-m-d', $dates['end_date']);
+            abort_if($start->diffInDays($end) > 90, 422, 'Date range cannot exceed 90 days.');
+            $query->whereBetween('date', [$dates['start_date'], $dates['end_date']]);
+        }
+
+        if ($request->filled('branch_id')) {
+            $query->where('branch_id', $request->input('branch_id'));
+        }
+        if ($request->filled('course_id') && ctype_digit((string) $request->input('course_id'))) {
+            $query->where('course_id', (int) $request->input('course_id'));
+        }
+        if (in_array($request->input('session_type'), ['theoretical', 'practical'], true)) {
+            $sessionType = $request->input('session_type');
+            $query->where(function ($builder) use ($sessionType) {
+                $builder->whereHas('course', fn ($course) => $course->where('course_type', $sessionType))
+                    ->orWhere(function ($subQuery) use ($sessionType) {
+                        $subQuery->whereHas('course', fn ($course) => $course->where('course_type', 'combo'))
+                            ->where('session_type', $sessionType);
+                    });
+            });
+        }
+
+        $rows = [];
+        foreach ($query->orderBy('date')->orderBy('start_time')->limit(1000)->get() as $timeslot) {
+            $sessionType = $timeslot->resolved_session_type;
+            $studentCapacity = $sessionType === 'practical' ? $timeslot->instructors->count() : $timeslot->max_students;
+            $rows[] = [
+                $timeslot->date?->format('Y-m-d') ?? 'N/A',
+                $timeslot->start_time,
+                $timeslot->end_time,
+                $timeslot->course->title ?? 'General',
+                strtoupper($sessionType),
+                $timeslot->branch->name ?? 'Unassigned',
+                $timeslot->instructors->pluck('name')->implode(', '),
+                $studentCapacity,
+                ucfirst($timeslot->status),
+                $timeslot->archived_at?->format('Y-m-d H:i:s') ?? '',
+            ];
+        }
+
+        return $this->csvResponse(
+            ['Date', 'Start Time', 'End Time', 'Course / Session', 'Session Type', 'Branch', 'Instructors', 'Student Capacity', 'Status', 'Archived At'],
+            $rows,
+            $school->slug . '_schedules_' . date('Y-m-d') . '.csv'
+        );
     }
 
     /**
@@ -545,6 +693,36 @@ class ExportController extends Controller
             \App\Models\SystemLog::logError('Excel Export Error (paymentsExcel): ' . $e->getMessage(), 'database', $e, ['school_id' => $school->id], $school->id, 'export_payments_excel');
             return back()->with('error', 'Failed to generate Excel file.');
         }
+    }
+
+    public function paymentsCsv(School $school, Request $request)
+    {
+        $admin = Auth::guard('admin')->user();
+        abort_unless($admin && (int) $admin->school_id === (int) $school->id, 403);
+
+        $query = Payment::where('school_id', $school->id)
+            ->when($admin->isBranchSecretary(), fn ($builder) => $builder->where('branch_id', $admin->branch_id))
+            ->with(['booking.course', 'enrollmentRequest.course', 'payer']);
+        $this->applyPaymentExportFilters($query, $request);
+
+        $rows = [];
+        foreach ($query->orderBy('received_at', 'desc')->orderBy('created_at', 'desc')->limit(1000)->get() as $payment) {
+            $rows[] = [
+                $payment->paid_on?->format('Y-m-d') ?? $payment->received_at?->format('Y-m-d') ?? 'N/A',
+                $payment->payer->name ?? 'N/A',
+                $payment->booking->course->title ?? $payment->enrollmentRequest->course->title ?? 'N/A',
+                number_format((float) $payment->amount, 2, '.', ''),
+                ucfirst($payment->method ?? 'N/A'),
+                $payment->reference ?? $payment->or_number ?? '-',
+                ucfirst($payment->status),
+            ];
+        }
+
+        return $this->csvResponse(
+            ['Date', 'Student', 'Course', 'Amount (PHP)', 'Method', 'Reference', 'Status'],
+            $rows,
+            $school->slug . '_payments_' . date('Y-m-d') . '.csv'
+        );
     }
 
     private function applyPaymentExportFilters($query, Request $request): void

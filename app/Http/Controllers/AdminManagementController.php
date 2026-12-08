@@ -374,6 +374,118 @@ class AdminManagementController extends Controller
         return redirect()->back()->with('success', "Administrator '{$name}' has been removed.");
     }
 
+    public function bulkAction(Request $request, School $school)
+    {
+        $validated = $request->validate([
+            'action' => ['required', Rule::in(['activate', 'deactivate', 'delete'])],
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'required|integer|min:1|distinct',
+        ]);
+
+        $admin = Auth::guard('admin')->user();
+        abort_unless(
+            $admin && $admin->canManageAdmins() && (int) $admin->school_id === (int) $school->id,
+            403,
+            'You do not have permission to manage administrators.'
+        );
+
+        $ids = array_map('intval', $validated['ids']);
+        $targets = Admin::where('school_id', $school->id)
+            ->whereIn('role', [Admin::ROLE_SCHOOL_ADMIN, Admin::ROLE_BRANCH_SECRETARY])
+            ->whereIn('id', $ids)
+            ->orderBy('id')
+            ->get();
+
+        abort_if($targets->count() !== count($ids), 404, 'One or more selected administrators were not found.');
+
+        foreach ($targets as $targetAdmin) {
+            if ((int) $targetAdmin->id === (int) $admin->id) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'ids' => 'You cannot change or delete your own account.',
+                ]);
+            }
+        }
+
+        DB::transaction(function () use ($admin, $school, $targets, $validated): void {
+            foreach ($targets as $targetAdmin) {
+                if ($validated['action'] === 'delete') {
+                    $name = $targetAdmin->name;
+                    $role = $targetAdmin->role;
+                    $targetAdmin->delete();
+
+                    SystemLog::logInfo(
+                        "Admin '{$name}' (role: {$role}) deleted by {$admin->name}",
+                        'user_management',
+                        [
+                            'deleted_admin_name' => $name,
+                            'deleted_role' => $role,
+                            'deleted_by' => $admin->name,
+                        ],
+                        $school->id,
+                        'admin_deleted'
+                    );
+                    continue;
+                }
+
+                $isActivating = $validated['action'] === 'activate';
+                if ($isActivating && !$targetAdmin->is_active && $targetAdmin->role === Admin::ROLE_BRANCH_SECRETARY) {
+                    if (!$targetAdmin->branch_id) {
+                        throw \Illuminate\Validation\ValidationException::withMessages([
+                            'ids' => 'Every selected branch manager must be assigned to a branch before activation.',
+                        ]);
+                    }
+
+                    $branch = Branch::where('id', $targetAdmin->branch_id)
+                        ->where('school_id', $school->id)
+                        ->first();
+
+                    if (!$branch) {
+                        throw \Illuminate\Validation\ValidationException::withMessages([
+                            'ids' => 'A selected branch manager is assigned to an invalid branch.',
+                        ]);
+                    }
+
+                    $capacity = $this->buildBranchSecretaryCapacitySummary(
+                        $school,
+                        (int) $targetAdmin->branch_id,
+                        $targetAdmin->id
+                    );
+
+                    if ($capacity['at_capacity']) {
+                        throw \Illuminate\Validation\ValidationException::withMessages([
+                            'ids' => "{$branch->name} is already at branch-manager capacity ({$capacity['used']}/{$capacity['limit']}).",
+                        ]);
+                    }
+                }
+
+                $targetAdmin->update(['is_active' => $isActivating]);
+                SystemLog::logInfo(
+                    "Admin '{$targetAdmin->name}' " . ($isActivating ? 'activated' : 'deactivated') . " by {$admin->name}",
+                    'user_management',
+                    [
+                        'admin_id' => $targetAdmin->id,
+                        'new_status' => $targetAdmin->is_active,
+                        'updated_by' => $admin->id,
+                    ],
+                    $school->id,
+                    'admin_status_toggled'
+                );
+            }
+        });
+
+        $labels = [
+            'activate' => 'activated',
+            'deactivate' => 'deactivated',
+            'delete' => 'permanently deleted',
+        ];
+
+        return response()->json([
+            'success' => true,
+            'updated' => $targets->count(),
+            'message' => $targets->count() . ' selected administrator(s) ' . $labels[$validated['action']] . '.',
+        ]);
+    }
+
     private function getBranchSecretaryLimit(School $school): int
     {
         return max(1, (int) ($school->schoolSetting?->branch_secretary_limit_per_branch ?? 1));

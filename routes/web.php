@@ -201,6 +201,7 @@ Route::prefix('{school:slug}')
 
                     Route::get('/user-management', [AdminController::class , 'userManagement'])->name('userManagement');
                     Route::get('/user-management/{role}/{id}/activity', [AdminController::class, 'userActivity'])->whereIn('role', ['student', 'instructor'])->whereNumber('id')->name('users.activity');
+                    Route::post('/user-management/bulk', [AdminController::class, 'bulkUserAction'])->name('users.bulk');
 
 
                     Route::post('/store-account', [AdminController::class , 'storeAccount'])->name('storeAccount');
@@ -220,6 +221,7 @@ Route::prefix('{school:slug}')
                     Route::put('/schedules/{id}', [AdminController::class , 'updateSchedule'])->name('schedules.update');
                     Route::delete('/schedules/{id}', [AdminController::class , 'deleteSchedule'])->name('schedules.delete');
                     Route::post('/schedules/{id}/restore', [AdminController::class, 'restoreSchedule'])->name('schedules.restore');
+                    Route::post('/schedules/bulk', [AdminController::class, 'bulkScheduleAction'])->name('schedules.bulk');
 
                     // Instructor removal requests
                     Route::get('/removal-requests', [AdminController::class , 'removalRequests'])->name('removalRequests');
@@ -255,6 +257,7 @@ Route::prefix('{school:slug}')
                     // Branch management
                     Route::get('/branches', [BranchController::class , 'index'])->name('branches.index');
                     Route::post('/branches', [BranchController::class , 'store'])->name('branches.store');
+                    Route::post('/branches/bulk', [BranchController::class, 'bulkAction'])->name('branches.bulk');
                     Route::put('/branches/{id}', [BranchController::class , 'update'])->name('branches.update');
                     Route::patch('/branches/{id}/toggle', [BranchController::class , 'toggleActive'])->name('branches.toggle');
                     Route::delete('/branches/{id}', [BranchController::class , 'destroy'])->name('branches.destroy');
@@ -264,6 +267,7 @@ Route::prefix('{school:slug}')
                     Route::prefix('vehicles')->name('vehicles.')->group(function () {
                         Route::get('/', [\App\Http\Controllers\VehicleController::class, 'index'])->name('index');
                         Route::post('/', [\App\Http\Controllers\VehicleController::class, 'store'])->name('store');
+                        Route::post('/bulk', [\App\Http\Controllers\VehicleController::class, 'bulkAction'])->name('bulk');
                         Route::put('/{vehicle}', [\App\Http\Controllers\VehicleController::class, 'update'])->name('update');
                         Route::delete('/{vehicle}', [\App\Http\Controllers\VehicleController::class, 'destroy'])->name('destroy');
                         Route::post('/{vehicle}/restore', [\App\Http\Controllers\VehicleController::class, 'restore'])->name('restore');
@@ -293,6 +297,7 @@ Route::prefix('{school:slug}')
                             Route::prefix('exports')->name('exports.')->group(function () {
                             Route::get('/students/pdf', [ExportController::class , 'studentsPdf'])->name('students.pdf');
                             Route::get('/students/excel', [ExportController::class , 'studentsExcel'])->name('students.excel');
+                            Route::get('/students/csv', [ExportController::class, 'studentsCsv'])->name('students.csv');
                             Route::get('/admins/pdf', [ExportController::class , 'adminsPdf'])->middleware('school.admin.only')->name('admins.pdf');
                             Route::get('/admins/excel', [ExportController::class , 'adminsExcel'])->middleware('school.admin.only')->name('admins.excel');
                             Route::get('/enrollments/pdf', [ExportController::class , 'enrollmentsPdf'])->name('enrollments.pdf');
@@ -301,9 +306,12 @@ Route::prefix('{school:slug}')
                             Route::get('/student/{student}/progress/pdf', [ExportController::class , 'studentProgressPdf'])->name('student.progress.pdf');
                             Route::get('/instructors/pdf', [ExportController::class , 'instructorsPdf'])->name('instructors.pdf');
                             Route::get('/instructors/excel', [ExportController::class , 'instructorsExcel'])->name('instructors.excel');
+                            Route::get('/instructors/csv', [ExportController::class, 'instructorsCsv'])->name('instructors.csv');
                             Route::get('/schedules/pdf', [ExportController::class , 'schedulesPdf'])->name('schedules.pdf');
+                            Route::get('/schedules/csv', [ExportController::class, 'schedulesCsv'])->name('schedules.csv');
                             Route::get('/payments/pdf', [ExportController::class , 'paymentsPdf'])->name('payments.pdf');
                             Route::get('/payments/excel', [ExportController::class , 'paymentsExcel'])->name('payments.excel');
+                            Route::get('/payments/csv', [ExportController::class, 'paymentsCsv'])->name('payments.csv');
                             Route::get('/verify-session-completion/excel', [ExportController::class , 'bookingsExcel'])->name('verify-session-completion.excel');
                             Route::get('/courses/excel', [ExportController::class , 'coursesExcel'])->name('courses.excel');
                             Route::get('/courses/pdf', [ExportController::class , 'coursesPdf'])->name('courses.pdf');
@@ -329,6 +337,7 @@ Route::prefix('{school:slug}')
                             Route::prefix('admin-management')->name('admin-management.')->group(function () {
                                     Route::get('/', [AdminManagementController::class , 'index'])->name('index');
                                     Route::post('/', [AdminManagementController::class , 'store'])->name('store');
+                                    Route::post('/bulk', [AdminManagementController::class , 'bulkAction'])->name('bulk');
                                     Route::put('/{targetAdmin}', [AdminManagementController::class , 'update'])->name('update');
                                     Route::patch('/{targetAdmin}/toggle-status', [AdminManagementController::class , 'toggleStatus'])->name('toggleStatus');
                                     Route::delete('/{targetAdmin}', [AdminManagementController::class , 'destroy'])->name('destroy');
@@ -391,6 +400,7 @@ Route::prefix('{school:slug}')
                             Route::get('/stats/overview', [TheoreticalCompletionController::class , 'stats'])->name('stats');
                             Route::get('/export/pdf', [TheoreticalCompletionController::class, 'exportList'])->name('exportList');
                             Route::get('/export/excel', [TheoreticalCompletionController::class, 'exportListExcel'])->name('exportExcel');
+                            Route::get('/export/csv', [TheoreticalCompletionController::class, 'exportListCsv'])->name('exportCsv');
                             Route::get('/{enrollment}/export/pdf', [TheoreticalCompletionController::class, 'export'])->name('export');
                             Route::get('/{enrollment}', [TheoreticalCompletionController::class , 'show'])->name('show');
                             Route::post('/mark-passed', [TheoreticalCompletionController::class , 'markAsPassed'])->name('markAsPassed');
@@ -550,6 +560,7 @@ Route::prefix('{school:slug}')
                             Route::get('/', [TheoreticalCompletionController::class , 'index'])->name('index');
                             Route::get('/export/pdf', [TheoreticalCompletionController::class, 'exportList'])->name('exportList');
                             Route::get('/export/excel', [TheoreticalCompletionController::class, 'exportListExcel'])->name('exportExcel');
+                            Route::get('/export/csv', [TheoreticalCompletionController::class, 'exportListCsv'])->name('exportCsv');
                             Route::get('/{enrollment}/export/pdf', [TheoreticalCompletionController::class, 'export'])->name('export');
                             Route::get('/{enrollment}', [TheoreticalCompletionController::class , 'show'])->name('show');
                             Route::post('/mark-passed', [TheoreticalCompletionController::class , 'markAsPassed'])->name('markAsPassed');

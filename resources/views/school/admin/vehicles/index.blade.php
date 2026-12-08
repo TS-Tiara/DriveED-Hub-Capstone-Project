@@ -221,10 +221,27 @@
             <p>Start managing your fleet by adding your first vehicle.</p>
         </div>
     @else
+        @include('partials.batch-selection-toolbar', [
+            'batchEndpoint' => route('schools.admin.vehicles.bulk', [$school]),
+            'batchActions' => ($isArchivedView ?? false)
+                ? [
+                    ['value' => 'restore', 'label' => 'Restore selected vehicles'],
+                ]
+                : [
+                    ['value' => 'activate', 'label' => 'Activate selected vehicles'],
+                    ['value' => 'deactivate', 'label' => 'Deactivate selected vehicles'],
+                    [
+                        'value' => 'archive',
+                        'label' => 'Archive selected vehicles',
+                        'confirmation' => 'Archive {count} selected vehicle(s)? They can be restored later.',
+                    ],
+                ],
+        ])
         <div class="vehicle-table-card">
             <table class="vehicle-table">
                 <thead>
                     <tr>
+                        <th><input type="checkbox" data-batch-select-all aria-label="Select all vehicles"></th>
                         <th>License Plate</th>
                         <th>Vehicle Details</th>
                         <th>Transmission</th>
@@ -236,6 +253,7 @@
                 <tbody id="vehicleTableBody">
                     @foreach($vehicles as $vehicle)
                     <tr data-category="{{ $vehicle->category->name ?? 'None' }}" data-status="{{ $vehicle->status }}">
+                        <td><input type="checkbox" data-batch-select data-batch-select-id="{{ $vehicle->id }}" aria-label="Select vehicle {{ $vehicle->license_plate }}"></td>
                         <td><span style="font-family: monospace; background: #f8fafc; padding: 6px 12px; border-radius: 8px; border: 1px solid #e2e8f0; font-weight: 700; color: #1e293b;">{{ $vehicle->license_plate }}</span></td>
                         <td>
                             <div style="display: flex; align-items: center; gap: 12px;">
