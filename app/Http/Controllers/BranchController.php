@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use App\Models\School;
 use App\Models\Branch;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class BranchController extends Controller
 {
@@ -189,6 +190,64 @@ class BranchController extends Controller
             }
             return back()->with('error', 'An error occurred. The system administrator has been notified.');
         }
+    }
+
+    public function bulkAction(Request $request, School $school)
+    {
+        $validated = $request->validate([
+            'action' => 'required|in:activate,deactivate,archive,restore',
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'required|integer|min:1|distinct',
+        ]);
+
+        $admin = Auth::guard('admin')->user();
+        abort_unless($admin && (int) $admin->school_id === (int) $school->id, 403);
+
+        $ids = array_map('intval', $validated['ids']);
+        $query = Branch::where('school_id', $school->id)->whereIn('id', $ids);
+        $query = $validated['action'] === 'restore'
+            ? $query->whereNotNull('archived_at')
+            : $query->whereNull('archived_at');
+        $branches = $query->get();
+
+        abort_if($branches->count() !== count($ids), 404, 'One or more selected branches are not available for this action.');
+
+        foreach ($branches as $branch) {
+            abort_unless($admin->canAccessBranch((int) $branch->id), 403, 'You do not have permission to manage this branch.');
+        }
+
+        DB::transaction(function () use ($branches, $validated): void {
+            foreach ($branches as $branch) {
+                if ($validated['action'] === 'archive') {
+                    $branch->update([
+                        'archived_at' => now(),
+                        'archived_previous_is_active' => $branch->is_active,
+                        'is_active' => false,
+                    ]);
+                } elseif ($validated['action'] === 'restore') {
+                    $branch->update([
+                        'archived_at' => null,
+                        'is_active' => $branch->archived_previous_is_active ?? true,
+                        'archived_previous_is_active' => null,
+                    ]);
+                } else {
+                    $branch->update(['is_active' => $validated['action'] === 'activate']);
+                }
+            }
+        });
+
+        $labels = [
+            'activate' => 'activated',
+            'deactivate' => 'deactivated',
+            'archive' => 'archived',
+            'restore' => 'restored',
+        ];
+
+        return response()->json([
+            'success' => true,
+            'updated' => $branches->count(),
+            'message' => $branches->count() . ' selected branch(es) ' . $labels[$validated['action']] . '.',
+        ]);
     }
 
     /**

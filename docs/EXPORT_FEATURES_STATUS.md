@@ -82,6 +82,23 @@ Export dropdown added (lines 116-133):
 </div>
 ```
 
+## Batch Selection and CSV Additions
+
+The admin tables for User Management, Schedule, Admin Management, Branch Management, and Vehicle Management support selecting individual rows, selecting all rows in a table, and clearing the current selection. Bulk actions apply only to selected rows currently rendered in the page.
+
+- **Users:** activate/deactivate student, guest, and instructor accounts; set availability for instructor-only selections. Permanent deletion is not offered here because the page has no delete action and account deletion is system-admin-only.
+- **Schedules:** archive or restore selected schedules. Archiving also archives linked bookings, payments, and session-completion records; restoring follows the existing schedule restore rules.
+- **Administrators:** activate/deactivate or permanently delete selected admins and branch managers. The current admin cannot be selected; branch-manager capacity checks still apply.
+- **Branches:** activate/deactivate, archive, or restore selected branches.
+- **Vehicles:** activate/deactivate, archive, or restore selected vehicles. Deactivation uses the existing `out_of_service` status.
+- Destructive archive/delete actions require confirmation. Bulk requests are school-scoped, validate selected records server-side, and run transactionally.
+
+CSV exports are available for students and instructors in User Management, payments, schedules, and the Student Training List. Enrollment Requests already has a CSV export. The new CSV routes retain the existing school and role access checks and use the export filters where applicable.
+
+- Admin export routes: `schools.admin.exports.students.csv`, `schools.admin.exports.instructors.csv`, `schools.admin.exports.payments.csv`, `schools.admin.exports.schedules.csv`
+- Training list routes: `schools.admin.theoretical.exportCsv`, `schools.instructor.theoretical.exportCsv`
+- Schedule grid PDF and CSV actions use the shared export control styling.
+
 ## Security
 - All routes protected by `auth:admin` middleware
 - School ownership verified before export
@@ -105,10 +122,9 @@ To test the export features:
 ## Next Steps (Optional Enhancements)
 1. Add date range filtering for exports
 2. Add column selection for Excel exports
-3. Add export to CSV format
-4. Add scheduled email exports
-5. Add export history tracking
-6. Add custom branding options for PDFs
+3. Add scheduled email exports
+4. Add export history tracking
+5. Add custom branding options for PDFs
 
 ## Status: ✅ COMPLETE
 All export functionality is fully implemented, tested, and production-ready.

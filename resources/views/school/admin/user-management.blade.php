@@ -2093,7 +2093,7 @@
                                 </label>
                                 @endunless
                                 <label class="user-export-field">File format
-                                    <select name="format" class="form-control"><option value="pdf">PDF</option><option value="excel">Excel</option></select>
+                                    <select name="format" class="form-control"><option value="pdf">PDF</option><option value="excel">Excel</option><option value="csv">CSV</option></select>
                                 </label>
                                 <div class="user-export-submit"><button type="submit">Export</button></div>
                             </form>
@@ -2118,6 +2118,15 @@
                 </div>
             </div>
 
+            @include('partials.batch-selection-toolbar', [
+                'batchEndpoint' => route('schools.admin.users.bulk', [$school]),
+                'batchActions' => [
+                    ['value' => 'activate', 'label' => 'Activate selected users'],
+                    ['value' => 'deactivate', 'label' => 'Deactivate selected users'],
+                    ['value' => 'set_available', 'label' => 'Set selected instructors available', 'requiresType' => 'instructor'],
+                    ['value' => 'set_unavailable', 'label' => 'Set selected instructors unavailable', 'requiresType' => 'instructor'],
+                ],
+            ])
             <div class="table-container">
                 @if(!($filtersApplied ?? true))
                     <div class="empty-state empty-state-prompt">
@@ -2130,6 +2139,7 @@
                     <table id="usersTable">
                         <thead>
                             <tr>
+                                <th><input type="checkbox" data-batch-select-all aria-label="Select all users"></th>
                                 <th>Name</th>
                                 <th>
                                     Email
@@ -2157,6 +2167,11 @@
                             @foreach($users as $user)
                                 <tr data-role="{{ $user->role }}" data-status="{{ $user->status }}"
                                     data-branch="{{ $user->branch_id ?? 'unassigned' }}">
+                                    <td>
+                                        <input type="checkbox" data-batch-select data-batch-select-id="{{ $user->id }}"
+                                            data-batch-type="{{ $user->role === 'instructor' ? 'instructor' : 'student' }}"
+                                            aria-label="Select {{ $user->name }}">
+                                    </td>
                                     <td>
                                         <div class="availability-indicator" style="{{ $user->role === 'instructor' ? 'margin-left: 16px;' : '' }}">
                                             @if($user->role === 'instructor')
@@ -3279,8 +3294,8 @@
 
         function setUserExportAction(form) {
             const routes = {
-                students: { pdf: @json(school_route('admin.exports.students.pdf')), excel: @json(school_route('admin.exports.students.excel')) },
-                instructors: { pdf: @json(school_route('admin.exports.instructors.pdf')), excel: @json(school_route('admin.exports.instructors.excel')) },
+                students: { pdf: @json(school_route('admin.exports.students.pdf')), excel: @json(school_route('admin.exports.students.excel')), csv: @json(school_route('admin.exports.students.csv')) },
+                instructors: { pdf: @json(school_route('admin.exports.instructors.pdf')), excel: @json(school_route('admin.exports.instructors.excel')), csv: @json(school_route('admin.exports.instructors.csv')) },
             };
             form.action = routes[form.elements.record_type.value][form.elements.format.value];
             return true;

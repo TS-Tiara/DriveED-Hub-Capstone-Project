@@ -107,6 +107,44 @@ class TheoreticalCompletionController extends Controller
         ]);
     }
 
+    public function exportListCsv(Request $request, School $school)
+    {
+        $enrollments = $this->buildListExportQuery($school, $request)
+            ->with('sessionCompletions')
+            ->orderBy('id')
+            ->limit(1000)
+            ->get();
+
+        $callback = function () use ($enrollments) {
+            $output = fopen('php://output', 'w');
+            fputcsv($output, ['Student', 'Course', 'Phase', 'Status', 'Completed Hours', 'Required Hours', 'Enrollment Date']);
+
+            foreach ($enrollments as $enrollment) {
+                $phase = $enrollment->course?->course_type === 'practical'
+                    || ($enrollment->course?->course_type === 'combo' && $enrollment->theoretical_passed)
+                    ? 'practical' : 'theoretical';
+                $hours = $enrollment->sessionCompletions->where('status', 'completed')->where('session_type', $phase)->sum('hours_completed');
+                $requiredHours = $phase === 'practical' ? $enrollment->pdc_hours_limit : $enrollment->tdc_hours_limit;
+
+                fputcsv($output, [
+                    $enrollment->learner?->name ?? '',
+                    $enrollment->course?->title ?? '',
+                    $phase === 'practical' ? 'PDC' : 'TDC',
+                    ucfirst($enrollment->status),
+                    number_format((float) $hours, 1, '.', ''),
+                    number_format((float) $requiredHours, 1, '.', ''),
+                    $enrollment->created_at?->format('Y-m-d') ?? '',
+                ]);
+            }
+
+            fclose($output);
+        };
+
+        return response()->streamDownload($callback, 'student-training-list-' . date('Y-m-d') . '.csv', [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
     private function getSchoolAndGuard(): array
     {
         $admin = Auth::guard('admin')->user();

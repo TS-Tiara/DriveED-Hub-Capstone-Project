@@ -1789,6 +1789,20 @@
                 <p style="margin: 0; font-size: 0.9rem; color: #94a3b8; font-weight: 500;">Click on a day to view details</p>
             </div>
         </div>
+        @include('partials.batch-selection-toolbar', [
+            'batchEndpoint' => route('schools.admin.schedules.bulk', [$school]),
+            'batchActions' => ($isArchivedView ?? false)
+                ? [
+                    ['value' => 'restore', 'label' => 'Restore selected schedules'],
+                ]
+                : [
+                    [
+                        'value' => 'archive',
+                        'label' => 'Archive selected schedules',
+                        'confirmation' => 'Archive {count} selected schedule(s)? Linked bookings, payments, and completion records will also be archived and can be restored.',
+                    ],
+                ],
+        ])
         <div id="list-view" class="view-content active" style="background: #ffffff; padding: 0; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; margin-top: 20px;">
             @if($timeslots->isEmpty())
                 <div class="empty-state">
@@ -1833,6 +1847,7 @@
                                 <table class="schedule-table">
                                     <thead>
                                         <tr>
+                                            <th style="width: 36px;"><input type="checkbox" data-batch-select-all aria-label="Select all schedules for {{ \Carbon\Carbon::parse($date)->format('F j, Y') }}"></th>
                                             <th style="font-size: 0.8rem;">Time</th>
                                             <th style="font-size: 0.8rem;">Course / Session</th>
                                             <th style="font-size: 0.8rem;">Branch</th>
@@ -1864,6 +1879,7 @@
                                                 data-instructors="{{ $timeslot->instructors->map(fn ($instructor) => ['name' => $instructor->name, 'type' => ($instructor->pivot->assignment_type ?? '') === 'self_selected' ? 'self' : 'admin'])->toJson() }}"
                                                 data-notes="{{ $timeslot->notes ?? '' }}">
 
+                                                <td><input type="checkbox" data-batch-select data-batch-select-id="{{ $timeslot->id }}" aria-label="Select schedule on {{ \Carbon\Carbon::parse($timeslot->date)->format('F j, Y') }}"></td>
                                                 <td style="width: 170px;">
                                                     <div style="font-size: 1rem; font-weight: 700; color: #1e293b;">
                                                         {{ \Carbon\Carbon::parse($timeslot->start_time)->format('g:i A') }}

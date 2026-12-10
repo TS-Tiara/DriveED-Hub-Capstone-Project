@@ -348,6 +348,9 @@
             $theoreticalExportExcel = Auth::guard('instructor')->check()
                 ? route('schools.instructor.theoretical.exportExcel', ['school' => $school->slug])
                 : school_route('admin.theoretical.exportExcel');
+            $theoreticalExportCsv = Auth::guard('instructor')->check()
+                ? route('schools.instructor.theoretical.exportCsv', ['school' => $school->slug])
+                : school_route('admin.theoretical.exportCsv');
         @endphp
         <div class="export-dropdown" id="theoreticalExportDropdown">
             <button type="button" class="btn-export-trigger" onclick="this.parentElement.classList.toggle('open')" aria-expanded="false" aria-controls="theoreticalExportMenu">
@@ -367,6 +370,7 @@
                     <div class="training-export-formats">
                         <button type="submit" formaction="{{ $theoreticalExportPdf }}" class="btn-export-format">PDF</button>
                         <button type="submit" formaction="{{ $theoreticalExportExcel }}" class="btn-export-format">Excel</button>
+                        <button type="submit" formaction="{{ $theoreticalExportCsv }}" class="btn-export-format">CSV</button>
                     </div>
                 </form>
             </div>

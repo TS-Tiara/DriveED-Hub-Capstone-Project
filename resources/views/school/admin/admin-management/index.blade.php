@@ -1190,6 +1190,18 @@
 
 
     {{-- Admin Table --}}
+    @include('partials.batch-selection-toolbar', [
+        'batchEndpoint' => route('schools.admin.admin-management.bulk', [$school]),
+        'batchActions' => [
+            ['value' => 'activate', 'label' => 'Activate selected admins'],
+            ['value' => 'deactivate', 'label' => 'Deactivate selected admins'],
+            [
+                'value' => 'delete',
+                'label' => 'Delete selected admins',
+                'confirmation' => 'Permanently delete {count} selected administrator(s)? This cannot be undone.',
+            ],
+        ],
+    ])
     @if($admins->count() > 0)
     <div class="table-scroll-hint-bar">
         <span><i class="bi bi-arrows-expand me-1"></i> Swipe or scroll horizontally to view full table details</span>
@@ -1199,6 +1211,7 @@
         <table class="admin-table">
             <thead>
                 <tr>
+                    <th><input type="checkbox" data-batch-select-all aria-label="Select all administrators"></th>
                     <th>Name</th>
                     <th>
                         Email
@@ -1216,6 +1229,10 @@
             <tbody>
                 @foreach($admins as $adminRow)
                 <tr>
+                    <td>
+                        <input type="checkbox" data-batch-select data-batch-select-id="{{ $adminRow->id }}"
+                            aria-label="Select {{ $adminRow->name }}" {{ (int) $adminRow->id === (int) $admin->id ? 'disabled' : '' }}>
+                    </td>
                     <td>
                         <span class="admin-name">{{ $adminRow->name }}</span>
                     </td>

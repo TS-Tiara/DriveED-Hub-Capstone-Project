@@ -374,6 +374,7 @@
                         <div class="payment-export-formats">
                             <button type="submit" formaction="{{ school_route('admin.exports.payments.pdf') }}">PDF</button>
                             <button type="submit" formaction="{{ school_route('admin.exports.payments.excel') }}">Excel</button>
+                            <button type="submit" formaction="{{ school_route('admin.exports.payments.csv') }}">CSV</button>
                         </div>
                     </form>
                 </div>

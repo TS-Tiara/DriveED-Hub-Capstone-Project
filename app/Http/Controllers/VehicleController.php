@@ -8,6 +8,8 @@ use App\Models\Branch;
 use App\Models\School;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
 
 class VehicleController extends Controller
 {
@@ -154,6 +156,58 @@ class VehicleController extends Controller
         $vehicle->update(['status' => $request->status]);
 
         return response()->json(['success' => true, 'message' => 'Status updated successfully.']);
+    }
+
+    public function bulkAction(Request $request, School $school)
+    {
+        $validated = $request->validate([
+            'action' => 'required|in:activate,deactivate,archive,restore',
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'required|integer|min:1|distinct',
+        ]);
+
+        $admin = Auth::guard('admin')->user();
+        abort_unless($admin && (int) $admin->school_id === (int) $school->id, 403);
+
+        $ids = array_map('intval', $validated['ids']);
+        $query = Vehicle::where('school_id', $school->id)->whereIn('id', $ids);
+        $query = $validated['action'] === 'restore'
+            ? $query->whereNotNull('archived_at')
+            : $query->whereNull('archived_at');
+        $vehicles = $query->get();
+
+        abort_if($vehicles->count() !== count($ids), 404, 'One or more selected vehicles are not available for this action.');
+
+        foreach ($vehicles as $vehicle) {
+            abort_unless($admin->canAccessBranch((int) $vehicle->branch_id), 403, 'You do not have permission to manage this vehicle.');
+        }
+
+        DB::transaction(function () use ($vehicles, $validated): void {
+            foreach ($vehicles as $vehicle) {
+                if ($validated['action'] === 'archive') {
+                    $vehicle->update(['archived_at' => now()]);
+                } elseif ($validated['action'] === 'restore') {
+                    $vehicle->update(['archived_at' => null]);
+                } else {
+                    $vehicle->update([
+                        'status' => $validated['action'] === 'activate' ? 'active' : 'out_of_service',
+                    ]);
+                }
+            }
+        });
+
+        $labels = [
+            'activate' => 'activated',
+            'deactivate' => 'deactivated',
+            'archive' => 'archived',
+            'restore' => 'restored',
+        ];
+
+        return response()->json([
+            'success' => true,
+            'updated' => $vehicles->count(),
+            'message' => $vehicles->count() . ' selected vehicle(s) ' . $labels[$validated['action']] . '.',
+        ]);
     }
 
     public function destroy(School $school, Vehicle $vehicle)

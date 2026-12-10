@@ -1050,6 +1050,91 @@ class AdminController extends Controller
         }
     }
 
+    public function bulkUserAction(Request $request, School $school)
+    {
+        $validated = $request->validate([
+            'action' => ['required', Rule::in(['activate', 'deactivate', 'set_available', 'set_unavailable'])],
+            'records' => 'required|array|min:1|max:100',
+            'records.*.id' => 'required|integer|min:1',
+            'records.*.type' => ['required', Rule::in(['student', 'instructor'])],
+        ]);
+
+        $records = $validated['records'];
+        $seen = [];
+        foreach ($records as $record) {
+            $key = $record['type'] . ':' . $record['id'];
+            if (isset($seen[$key])) {
+                throw ValidationException::withMessages(['records' => 'A user was selected more than once.']);
+            }
+            $seen[$key] = true;
+        }
+
+        $admin = Auth::guard('admin')->user();
+        abort_unless($admin instanceof Admin, 403);
+
+        $action = $validated['action'];
+        $studentIds = collect($records)->where('type', 'student')->pluck('id')->all();
+        $instructorIds = collect($records)->where('type', 'instructor')->pluck('id')->all();
+
+        if (in_array($action, ['set_available', 'set_unavailable'], true) && $studentIds !== []) {
+            throw ValidationException::withMessages([
+                'action' => 'Availability actions can only be applied to selected instructors.',
+            ]);
+        }
+
+        $students = Student::where('school_id', $school->id)
+            ->whereIn('id', $studentIds)
+            ->get()
+            ->keyBy('id');
+        $instructors = Instructor::where('school_id', $school->id)
+            ->whereIn('id', $instructorIds)
+            ->get()
+            ->keyBy('id');
+
+        abort_if(
+            $students->count() !== count($studentIds) || $instructors->count() !== count($instructorIds),
+            404,
+            'One or more selected users could not be found in this school.'
+        );
+
+        foreach ($records as $record) {
+            $user = $record['type'] === 'student'
+                ? $students->get($record['id'])
+                : $instructors->get($record['id']);
+
+            abort_unless($admin->canAccessBranch($user->branch_id), 403, 'You do not have permission to manage users in this branch.');
+
+            if ($record['type'] === 'student' && $user->archived_at) {
+                abort(409, 'Archived student accounts must be restored before changing status.');
+            }
+        }
+
+        DB::transaction(function () use ($action, $students, $instructors): void {
+            if ($action === 'activate' || $action === 'deactivate') {
+                $status = $action === 'activate' ? 'active' : 'inactive';
+                $students->each(fn (Student $student) => $student->update(['status' => $status]));
+                $instructors->each(fn (Instructor $instructor) => $instructor->update(['status' => $status]));
+                return;
+            }
+
+            $availability = $action === 'set_available' ? 'available' : 'unavailable';
+            $instructors->each(fn (Instructor $instructor) => $instructor->update(['availability' => $availability]));
+        });
+
+        $actionLabels = [
+            'activate' => 'activated',
+            'deactivate' => 'deactivated',
+            'set_available' => 'set as available',
+            'set_unavailable' => 'set as unavailable',
+        ];
+
+        return response()->json([
+            'success' => true,
+            'updated' => count($records),
+            'message' => count($records) . ' selected user account(s) ' . $actionLabels[$action] . '.',
+        ]);
+    }
+
     public function verifyInstructor(Request $request, School $school, $id)
     {
         try {
@@ -2626,16 +2711,7 @@ class AdminController extends Controller
 
             DB::beginTransaction();
 
-              $hasRecords = $timeslot->bookings()->exists();
-              {
-                  $bookingIds = $timeslot->bookings()->pluck('id');
-                  $archivedAt = now();
-                  // Keep the existing enum status; archived_at removes it from active lists.
-                  $timeslot->update(['archived_at' => $archivedAt, 'archive_previous_status' => $timeslot->status]);
-                  Booking::whereIn('id', $bookingIds)->whereNull('archived_at')->update(['archived_at' => $archivedAt, 'archived_with_schedule' => true]);
-                  \App\Models\Payment::whereIn('booking_id', $bookingIds)->whereNull('archived_at')->update(['archived_at' => $archivedAt, 'archived_with_schedule' => true]);
-                  \App\Models\SessionCompletion::whereIn('booking_id', $bookingIds)->whereNull('archived_at')->update(['archived_at' => $archivedAt, 'archived_with_schedule' => true]);
-              }
+            $hasRecords = $this->archiveScheduleRecord($timeslot);
 
             DB::commit();
 
@@ -2665,6 +2741,49 @@ class AdminController extends Controller
         }
     }
 
+    public function bulkScheduleAction(Request $request, School $school)
+    {
+        $validated = $request->validate([
+            'action' => ['required', Rule::in(['archive', 'restore'])],
+            'ids' => 'required|array|min:1|max:100',
+            'ids.*' => 'required|integer|min:1|distinct',
+        ]);
+
+        $admin = Auth::guard('admin')->user();
+        abort_unless($admin instanceof Admin && $admin->canManageSchedules(), 403, 'Unauthorized action.');
+
+        $ids = array_map('intval', $validated['ids']);
+        $query = TimeSlot::where('school_id', $school->id)->whereIn('id', $ids);
+        $query = $validated['action'] === 'archive'
+            ? $query->whereNull('archived_at')
+            : $query->whereNotNull('archived_at');
+        $timeslots = $query->get();
+
+        abort_if($timeslots->count() !== count($ids), 404, 'One or more selected schedules are not available for this action.');
+
+        foreach ($timeslots as $timeslot) {
+            abort_unless($admin->canAccessBranch($timeslot->branch_id), 403, 'You do not have permission to manage schedules for this branch.');
+        }
+
+        DB::transaction(function () use ($timeslots, $validated): void {
+            foreach ($timeslots as $timeslot) {
+                if ($validated['action'] === 'archive') {
+                    $this->archiveScheduleRecord($timeslot);
+                } else {
+                    $this->restoreScheduleRecord($timeslot);
+                }
+            }
+        });
+
+        $verb = $validated['action'] === 'archive' ? 'archived' : 'restored';
+
+        return response()->json([
+            'success' => true,
+            'updated' => $timeslots->count(),
+            'message' => $timeslots->count() . ' selected schedule(s) ' . $verb . '.',
+        ]);
+    }
+
     public function restoreSchedule(School $school, $id)
     {
         $admin = Auth::guard('admin')->user();
@@ -2675,21 +2794,53 @@ class AdminController extends Controller
         if (!$admin->canAccessBranch($timeslot->branch_id)) {
             abort(403, 'You do not have permission to restore schedules for this branch.');
         }
-        DB::transaction(function () use ($timeslot) {
-            $bookingIds = $timeslot->bookings()->pluck('id');
-            Booking::whereIn('id', $bookingIds)->where('archived_with_schedule', true)->where('archived_with_user', false)
-                ->update(['archived_at' => null, 'archived_with_schedule' => false]);
-            \App\Models\Payment::whereIn('booking_id', $bookingIds)->where('archived_with_schedule', true)->where('archived_with_user', false)
-                ->update(['archived_at' => null, 'archived_with_schedule' => false]);
-            \App\Models\SessionCompletion::whereIn('booking_id', $bookingIds)->where('archived_with_schedule', true)->where('archived_with_user', false)
-                ->update(['archived_at' => null, 'archived_with_schedule' => false]);
-            $timeslot->update([
-                'archived_at' => null,
-                'status' => $timeslot->archive_previous_status ?: 'open',
-                'archive_previous_status' => null,
-            ]);
-        });
+        DB::transaction(fn () => $this->restoreScheduleRecord($timeslot));
         return redirect()->back()->with('success', 'Schedule restored from the archive.');
+    }
+
+    private function archiveScheduleRecord(TimeSlot $timeslot): bool
+    {
+        $bookingIds = $timeslot->bookings()->pluck('id');
+        $hasRecords = $bookingIds->isNotEmpty();
+        $archivedAt = now();
+
+        $timeslot->update([
+            'archived_at' => $archivedAt,
+            'archive_previous_status' => $timeslot->status,
+        ]);
+        Booking::whereIn('id', $bookingIds)
+            ->whereNull('archived_at')
+            ->update(['archived_at' => $archivedAt, 'archived_with_schedule' => true]);
+        Payment::whereIn('booking_id', $bookingIds)
+            ->whereNull('archived_at')
+            ->update(['archived_at' => $archivedAt, 'archived_with_schedule' => true]);
+        \App\Models\SessionCompletion::whereIn('booking_id', $bookingIds)
+            ->whereNull('archived_at')
+            ->update(['archived_at' => $archivedAt, 'archived_with_schedule' => true]);
+
+        return $hasRecords;
+    }
+
+    private function restoreScheduleRecord(TimeSlot $timeslot): void
+    {
+        $bookingIds = $timeslot->bookings()->pluck('id');
+        Booking::whereIn('id', $bookingIds)
+            ->where('archived_with_schedule', true)
+            ->where('archived_with_user', false)
+            ->update(['archived_at' => null, 'archived_with_schedule' => false]);
+        Payment::whereIn('booking_id', $bookingIds)
+            ->where('archived_with_schedule', true)
+            ->where('archived_with_user', false)
+            ->update(['archived_at' => null, 'archived_with_schedule' => false]);
+        \App\Models\SessionCompletion::whereIn('booking_id', $bookingIds)
+            ->where('archived_with_schedule', true)
+            ->where('archived_with_user', false)
+            ->update(['archived_at' => null, 'archived_with_schedule' => false]);
+        $timeslot->update([
+            'archived_at' => null,
+            'status' => $timeslot->archive_previous_status ?: 'open',
+            'archive_previous_status' => null,
+        ]);
     }
 
     // ==========================

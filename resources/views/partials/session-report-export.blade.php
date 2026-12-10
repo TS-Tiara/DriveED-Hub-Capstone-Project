@@ -302,6 +302,11 @@
         color: #ffffff;
     }
 
+    .schedule-log-export__button--csv {
+        background: #059669;
+        color: #ffffff;
+    }
+
     @media (max-width: 720px) {
         .schedule-log-export {
             margin-bottom: 0;
@@ -339,6 +344,7 @@
     @if($reportRole === 'admin')
         <div class="schedule-log-export__actions" style="justify-content:flex-end;margin:0 0 12px;">
             <a href="{{ school_route('admin.exports.schedules.pdf') }}" class="schedule-log-export__button schedule-log-export__button--pdf" style="text-decoration:none;">Schedule grid PDF</a>
+            <a href="{{ school_route('admin.exports.schedules.csv', request()->only(['month', 'start_date', 'end_date', 'branch_id', 'course_id', 'session_type', 'archived'])) }}" class="schedule-log-export__button schedule-log-export__button--csv" data-no-ajax="1" style="text-decoration:none;">Schedule grid CSV</a>
         </div>
     @endif
     <div class="schedule-log-export__header">
